@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Generate X web colours from the active Omarchy theme.
+
+Writes theme.json into the unpacked Chrome extension, which re-reads it live.
+X paints its whole UI from CSS custom properties: one shared neutral ramp
+(--x-neutral-000..1100), nine colour ramps (--x-blue-000..1100, ...) and
+--x-black / --x-white, with every semantic token (--x-bg-primary, --x-fg-brand,
+...) chained to them by var(). Overriding the primitives recolours the site,
+so this file answers one question per ramp step: which Omarchy colour.
+  neutrals: X lightness -> Omarchy background/foreground, anchored per mode
+  colours:  X's lightness steps keep their lightness, take Omarchy hue/saturation
+"""
+import colorsys
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+OUT = Path.home() / ".local/share/omarchy-x-theme/extension/theme.json"
+HEX = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
+
+STEPS = ["000", "050", "100", "200", "300", "400", "500", "600", "700", "800", "900", "1000", "1100"]
+
+# X's shared neutral ramp; both modes use it, dark reads towards 1100, light towards 000.
+NEUTRAL = {
+    "000": "#f2f2f2", "050": "#ebebeb", "100": "#d9d9d9", "200": "#cccccc", "300": "#b2b2b2",
+    "400": "#999999", "500": "#808080", "600": "#666666", "700": "#4d4d4d", "800": "#333333",
+    "900": "#262626", "1000": "#141414", "1100": "#0d0d0d",
+}
+
+# X colour family -> Omarchy colour. Purple/plum have no Omarchy twin; magenta stands in.
+FAMILY_COLOR = {
+    "blue": "accent", "green": "green", "red": "red", "orange": "orange", "yellow": "yellow",
+    "purple": "magenta", "plum": "magenta", "magenta": "magenta", "teal": "cyan",
+}
+
+# X's light-mode steps fix each ramp's lightness ladder (dark is the same ladder reversed).
+RAMPS = {
+    "blue": ["#eafaff", "#d7f6ff", "#bff2ff", "#97e3ff", "#6bc9fb", "#43b3f6", "#1d9bf0",
+             "#0083eb", "#006fd6", "#005ac2", "#003886", "#00154a", "#02113d"],
+    "green": ["#edfff9", "#dbf8eb", "#c2f1dc", "#92e3bf", "#61d6a3", "#31c88e", "#00ba7c",
+              "#009c64", "#007e50", "#00613d", "#004329", "#00251a", "#002218"],
+    "red": ["#fff0f1", "#fedee3", "#fdc9ce", "#fb9fa8", "#f87580", "#f64b5c", "#f4212e",
+            "#d11a28", "#ae1425", "#8a0d20", "#67070f", "#440004", "#3d0105"],
+    "orange": ["#fef5ec", "#ffeddb", "#ffe0c2", "#ffc692", "#ffad61", "#ff9331", "#ff7a00",
+               "#d86000", "#b04500", "#892b00", "#692100", "#491600", "#3c1201"],
+    "yellow": ["#fffdea", "#fffed7", "#fffec0", "#fff595", "#ffeb6b", "#ffe042", "#ffd400",
+               "#dcab00", "#b88200", "#955900", "#6f3e00", "#482300", "#3d1e02"],
+    "purple": ["#f5f3ff", "#ece8ff", "#dfd8ff", "#c5b7ff", "#ac97ff", "#9276ff", "#7856ff",
+               "#6545db", "#5234b7", "#3f2292", "#2c116e", "#19004a", "#160634"],
+    "plum": ["#ffefff", "#fae0fa", "#f4cdf5", "#e9a7eb", "#df82e0", "#d45cd6", "#c936cc",
+             "#ab2bae", "#8d2090", "#701671", "#520b53", "#340035", "#2d032d"],
+    "magenta": ["#fff1f8", "#ffdded", "#fec7e1", "#fd9bc9", "#fb70b0", "#fa4498", "#f91880",
+                "#d4136d", "#af0e5a", "#890a46", "#640533", "#3f001f", "#37011c"],
+    "teal": ["#e9feff", "#d1f8fa", "#b3f1f4", "#78e4e8", "#3cd6dd", "#00c9d1", "#00afb6",
+             "#009399", "#00777c", "#005a5f", "#003e42", "#002225", "#022023"],
+}
+
+
+def palette(colors_file=None):
+    """The active theme's palette as Omarchy resolves it for its own templates.
+
+    Third-party themes often only define color0..color15 or short names (bg, fg);
+    omarchy-theme-color maps those and derives missing shades and the mode.
+    """
+    cmd = ["omarchy-theme-color", "--all"] + (["--file", str(colors_file)] if colors_file else [])
+    out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    return dict(line.split("\t", 1) for line in out.splitlines() if "\t" in line)
+
+
+def rgb(h):
+    h = h.lstrip("#")
+    if len(h) == 3:
+        h = "".join(ch * 2 for ch in h)
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def hex(c):
+    return "#%02x%02x%02x" % c
+
+
+def mix(a, b, t):
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+
+
+def luminance(c):
+    ch = [v / 255 for v in c]
+    ch = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in ch]
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+
+
+def contrast(a, b):
+    la, lb = sorted((luminance(a), luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def fit(c, against, toward, ratio=4.5):
+    """Move c toward `toward` just far enough to reach `ratio` contrast with `against`."""
+    for i in range(21):
+        out = mix(c, toward, i / 20)
+        if contrast(out, against) >= ratio:
+            return out
+    return toward
+
+
+def hsl(c):
+    h, l, s = colorsys.rgb_to_hls(*(v / 255 for v in c))
+    return h * 360, s * 100, l * 100
+
+
+def ramp(anchors, x):
+    for (x0, c0), (x1, c1) in zip(anchors, anchors[1:]):
+        if x <= x1:
+            return mix(c0, c1, 0 if x1 == x0 else (x - x0) / (x1 - x0))
+    return anchors[-1][1]
+
+
+def build(t):
+    c = {k: rgb(v) for k, v in t.items() if HEX.fullmatch(v)}
+    c.setdefault("accent", c["blue"])  # Omarchy's shell falls back to color4 (blue) too
+    bg, fg = c["background"], c["foreground"]
+    dbg, lbg = c["darker_background"], c["lighter_background"]
+    dfg = c["dark_foreground"]
+    mode = t["mode"]
+    accent = c["accent"]
+
+    # Text roles are Omarchy colours nudged until they read on the surface they
+    # actually render on: X's bg-primary (black when dark, the lightest Omarchy
+    # surface when light). Other surfaces are further away, so they read too.
+    surface = bg if mode == "dark" else lbg
+    muted = fit(c["muted"], surface, fg)             # secondary text, 4.5:1
+    ter = fit(mix(bg, muted, 0.4), surface, fg, 3.5)  # tertiary text, 3.5:1
+    brand = fit(accent, surface, fg)                 # links and icons on the background
+    on_brand = max((bg, contrast(bg, accent)), (fg, contrast(fg, accent)), key=lambda p: p[1])[0]
+
+    # Anchor lightnesses are the neutral steps X's dark / light themes use for each role.
+    if mode == "dark":
+        anchors = [
+            (0, bg), (5.1, dbg), (8, lbg), (15, mix(bg, lbg, 0.5)),   # black, base, surfaces
+            (30, ter), (60, muted), (100, fg),                        # tertiary, secondary, primary text
+        ]
+        black, white = bg, fg
+        sem = {"bg-primary": bg, "bg-secondary": lbg, "bg-tertiary": mix(bg, lbg, 0.5),
+               "bg-modal": lbg, "bg-sheets": lbg, "fg-primary": fg, "fg-secondary": muted,
+               "fg-tertiary": ter, "fg-inverted": bg, "btn-primary": fg}
+    else:
+        anchors = [
+            (0, fg), (8, dfg), (30, mix(dfg, muted, 0.5)), (40, muted),  # text, button fills
+            (70, ter), (92, mix(bg, dbg, 0.5)), (95, bg), (100, lbg),    # tertiary text, surfaces
+        ]
+        black, white = fg, lbg
+        sem = {"bg-primary": lbg, "bg-secondary": bg, "bg-tertiary": mix(bg, dbg, 0.5),
+               "bg-modal": lbg, "bg-sheets": lbg, "fg-primary": fg, "fg-secondary": muted,
+               "fg-tertiary": ter, "fg-inverted": lbg, "btn-primary": dfg}
+
+    decls = [f"color-scheme: {mode}",
+             f"background-color: {hex(bg if mode == 'dark' else lbg)}",
+             f"--x-black: {hex(black)}", f"--x-white: {hex(white)}"]
+    decls += [f"--x-neutral-{step}: {hex(ramp(anchors, hsl(rgb(NEUTRAL[step]))[2]))}" for step in STEPS]
+    for fam, key in FAMILY_COLOR.items():
+        hue, sat, _ = hsl(c[key])
+        decls += [f"--x-{fam}-{step}: {hue:.1f} {sat:.1f}% {hsl(rgb(RAMPS[fam][i]))[2]:.1f}%"
+                  for i, step in enumerate(STEPS)]
+    decls += [f"--x-fg-brand: {hex(brand)}",
+              f"--x-btn-brand: {hex(accent)}",
+              f"--x-btn-brand-hover: {hex(mix(accent, fg, 0.12))}",
+              f"--x-btn-brand-pressed: {hex(mix(accent, fg, 0.24))}",
+              f"--x-fg-on-color: {hex(on_brand)}",
+              f"--x-fg-on-brand: {hex(on_brand)}"]
+    decls += [f"--x-{prop}: {hex(value)}" for prop, value in sem.items()]
+
+    return {"scheme": mode, "bg": hex(bg if mode == "dark" else lbg), "decls": decls}
+
+
+def main():
+    data = build(palette())
+    css = ":root,:root[data-theme=light],:root[data-theme=dark]{\n"
+    css += "\n".join(f"  {d} !important;" for d in data["decls"])
+    css += "\n}"
+    data = json.dumps({"scheme": data["scheme"], "bg": data["bg"], "css": css})
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    tmp = OUT.with_suffix(".tmp")
+    tmp.write_text(data)
+    os.replace(tmp, OUT)  # atomic, so Chrome never serves a half-written file
+
+
+if __name__ == "__main__":
+    sys.exit(main())
