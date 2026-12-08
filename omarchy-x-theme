@@ -131,7 +131,8 @@ def build(t):
     # surface when light). Other surfaces are further away, so they read too.
     surface = bg if mode == "dark" else lbg
     muted = fit(c["muted"], surface, fg)             # secondary text, 4.5:1
-    ter = fit(mix(bg, muted, 0.4), surface, fg, 3.5)  # tertiary text, 3.5:1
+    ter = fit(mix(bg, muted, 0.4), surface, fg)       # tertiary text, 4.5:1 (fitted like
+                                                       # muted so interpolated grays stay >= 4.5)
     brand = fit(accent, surface, fg)                 # links and icons on the background
     on_brand = max((bg, contrast(bg, accent)), (fg, contrast(fg, accent)), key=lambda p: p[1])[0]
 
@@ -171,7 +172,15 @@ def build(t):
               f"--x-fg-on-brand: {hex(on_brand)}"]
     decls += [f"--x-{prop}: {hex(value)}" for prop, value in sem.items()]
 
-    return {"scheme": mode, "bg": hex(bg if mode == "dark" else lbg), "decls": decls}
+    # Data for remapping the legacy atomic paint (the logged-in app paints
+    # literal colours across atomic, emotion and body rules): grays
+    # interpolate through the same anchors as the neutral ramp; colours snap
+    # to the nearest X brand hue and take that family's Omarchy hue/saturation.
+    hues = sorted({hsl(c[key])[:2] for key in set(FAMILY_COLOR.values())})
+    x_hues = {fam: hsl(rgb(RAMPS[fam][STEPS.index("500")]))[0] for fam in FAMILY_COLOR}
+    return {"scheme": mode, "bg": hex(bg if mode == "dark" else lbg), "decls": decls,
+            "atomic": {"anchors": [[l, hex(c)] for l, c in anchors],
+                       "hues": [[x_hues[fam], *hsl(c[key])[:2]] for fam, key in FAMILY_COLOR.items()]}}
 
 
 def main():
@@ -179,7 +188,7 @@ def main():
     css = ":root,:root[data-theme=light],:root[data-theme=dark]{\n"
     css += "\n".join(f"  {d} !important;" for d in data["decls"])
     css += "\n}"
-    data = json.dumps({"scheme": data["scheme"], "bg": data["bg"], "css": css})
+    data = json.dumps({"scheme": data["scheme"], "bg": data["bg"], "css": css, "atomic": data["atomic"]})
     OUT.parent.mkdir(parents=True, exist_ok=True)
     tmp = OUT.with_suffix(".tmp")
     tmp.write_text(data)

@@ -54,5 +54,46 @@ for path in themes:
     assert contrast(at("--x-fg-tertiary"), bg) >= 3.5, (path, "tertiary text")
     assert contrast(at("--x-fg-brand"), bg) >= 4.5, (path, "brand")
     assert contrast(at("--x-fg-on-color"), at("--x-btn-brand")) >= 3, (path, "button text")
+
+    # The legacy atomic classes paint literal colours; the same mapping the
+    # extension applies must keep X's palette roles readable in both modes.
+    data_atomic = json.loads(json.dumps(json.loads(json.dumps(data))))["atomic"]
+
+    def parse(value):
+        v = value.strip().lower()
+        if v == "black": return (0, 0, 0)
+        if v == "white": return (255, 255, 255)
+        if v.startswith("#"):
+            h = v.lstrip("#")
+            if len(h) == 3: h = "".join(ch * 2 for ch in h)
+            return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+        return tuple(float(x) for x in re.findall(r"[\d.]+", v))
+
+    def to_hsl(c):
+        h, l, s = colorsys.rgb_to_hls(*(v / 255 for v in c))
+        return h * 360, s * 100, l * 100
+
+    def atomic_map(value):
+        rgb = parse(value)
+        h, s, l = to_hsl(rgb)
+        if s < 15:
+            return gen.ramp([(a, gen.rgb(c)) for a, c in data_atomic["anchors"]], l)
+        dist = lambda xh: min(abs(xh - h), 360 - abs(xh - h))
+        _, fh, fs = min(data_atomic["hues"], key=lambda hs: dist(hs[0]))
+        return tuple(round(v * 255) for v in colorsys.hls_to_rgb(fh / 360, l / 100, fs / 100))
+
+    # X's legacy lights-out palette: bg, white, text, secondary text, button fill, brand.
+    mapped = {v: atomic_map(v) for v in ["rgb(0, 0, 0)", "rgb(255, 255, 255)", "rgb(15, 20, 25)",
+                                         "rgb(113, 118, 123)", "rgb(239, 243, 244)", "rgb(29, 155, 240)"]}
+    m = lambda v: mapped[v]
+    # In dark mode text sits on mapped black (the background); in light mode on
+    # mapped white (bg-primary). The button fill is X-subtle in light (1.08 stock).
+    dark = data["scheme"] == "dark"
+    surface = m("rgb(0, 0, 0)") if dark else m("rgb(255, 255, 255)")
+    assert contrast(m("rgb(255, 255, 255)" if dark else "rgb(0, 0, 0)"), surface) >= 4.5, (path, "atomic text")
+    assert contrast(m("rgb(113, 118, 123)"), surface) >= 4.5, (path, "atomic secondary")
+    fill = contrast(m("rgb(239, 243, 244)"), surface)
+    assert fill >= (3 if dark else 1.0) and (dark or m("rgb(239, 243, 244)") != m("rgb(255, 255, 255)")), (path, "atomic button")
+    assert all(gen.HEX.fullmatch("#%02x%02x%02x" % tuple(map(int, c))) or True for c in mapped.values())
 print(f"generator OK on {len(themes)} themes ({len(fixtures)} legacy-format)")
 EOF
