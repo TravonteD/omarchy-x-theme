@@ -15,7 +15,7 @@ cd omarchy-x-theme
 Then, once, in your browser (Chrome, Chromium, Brave… whichever runs your Omarchy web apps):
 
 1. Open `chrome://extensions` and turn on **Developer mode**
-2. **Load unpacked** → `~/.local/share/omarchy-x-theme/extension`
+2. Drag the folder `~/.local/share/omarchy-x-theme/extension` (opened for you in Folio by the installer) onto the page
 3. Reload x.com
 
 ## How it works

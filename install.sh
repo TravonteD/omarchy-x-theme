@@ -20,8 +20,9 @@ chmod +x "$hook"
 ~/.local/bin/omarchy-x-theme
 
 cat <<EOF
-Installed. One-time step in your browser:
+Installed. Final step in your browser:
   1. Open chrome://extensions and turn on Developer mode
-  2. Load unpacked -> $ext
-  3. Reload x.com
+  2. Drag the folder Folio just opened onto the page
+     (or Load unpacked -> $ext)
 EOF
+setsid -f folio "$ext" 2>/dev/null || true
