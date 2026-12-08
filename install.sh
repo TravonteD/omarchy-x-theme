@@ -25,4 +25,4 @@ Installed. Final step in your browser:
   2. Drag the folder Folio just opened onto the page
      (or Load unpacked -> $ext)
 EOF
-setsid -f folio "$ext" 2>/dev/null || true
+setsid -f folio "${ext%/*}" 2>/dev/null || true
