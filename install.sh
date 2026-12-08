@@ -21,8 +21,10 @@ chmod +x "$hook"
 
 cat <<EOF
 Installed. Final step in your browser:
-  1. Open chrome://extensions and turn on Developer mode
+  1. Turn on Developer mode in chrome://extensions
   2. Drag the folder Folio just opened onto the page
      (or Load unpacked -> $ext)
 EOF
+# chrome:// has no xdg scheme handler, hence Omarchy's launcher first.
+omarchy-launch-browser chrome://extensions 2>/dev/null || xdg-open chrome://extensions 2>/dev/null || true
 setsid -f folio "${ext%/*}" 2>/dev/null || true
