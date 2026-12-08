@@ -1,13 +1,13 @@
 # omarchy-x-theme
 
-Make the X web app (x.com) follow your [Omarchy](https://omarchy.org) theme, and keep following it every time you switch themes. X recolors live, no reload needed. The mode follows Omarchy too: dark Omarchy gets dark X, light gets light.
+Make the X web app follow your [Omarchy](https://omarchy.org) theme, and keep following it every time you switch themes. X recolors live, no reload needed, and the dark/light mode follows Omarchy too.
 
 Inspired by [omarchy-telegram-theme](https://github.com/gmickel/omarchy-telegram-theme). Siblings: [omarchy-slack-theme](https://github.com/GruperTal/omarchy-slack-theme), [omarchy-discord-theme](https://github.com/GruperTal/omarchy-discord-theme).
 
 ## Install
 
 ```bash
-git clone <this repo>
+git clone https://github.com/TravonteD/omarchy-x-theme
 cd omarchy-x-theme
 ./install.sh
 ```
@@ -18,17 +18,12 @@ Then, once, in your browser (Chrome, Chromium, Brave… whichever runs your Omar
 2. **Load unpacked** → `~/.local/share/omarchy-x-theme/extension`
 3. Reload x.com
 
-No manual theme picking: the extension pins X's dark/light mode to Omarchy's on every page load.
-
 ## How it works
 
-X paints its whole UI from CSS custom properties: one shared neutral ramp (`--x-neutral-000..1100`), nine colour ramps (`--x-blue-000..1100`, …) and `--x-black`/`--x-white`, with every semantic token (`--x-bg-primary`, `--x-fg-brand`, …) chained to them by `var()`. Alpha overlays (`--x-black-04`, `--x-white-08`, …) are literal black/white and stay stock.
+X paints its UI from CSS custom properties (`--x-neutral-*`, `--x-blue-*`, …) — but the logged-in app paints literal colours in four places: atomic/emotion CSS rules, inline styles React renders, SVG `fill` attributes and gradients.
 
-- **`omarchy-x-theme`** reads the active theme's palette through Omarchy's own `omarchy-theme-color` (so third-party themes that only define `color0`–`color15` or short names like `bg`/`fg` work too) and writes `theme.json` into the extension folder:
-  - the neutral ramp re-anchored so X's backgrounds land on Omarchy's backgrounds and its text on Omarchy's foreground (secondary text fitted to 4.5:1, tertiary to 3.5:1)
-  - colour ramps that keep X's own lightness steps but take the Omarchy hue/saturation (blue → accent, red → red, …); purple and plum have no Omarchy twin, magenta stands in
-  - brand/link colours fitted for contrast, and button text picked as whichever of background/foreground reads on the accent
-- **The extension** runs on `x.com` and `twitter.com` only, with no permissions. It injects one stylesheet overriding the primitives on `:root` and pins `data-theme` to Omarchy's mode, caching the last CSS in localStorage so the palette is right from the first paint. The logged-in app paints literal colours in four places — CSSOM rules (atomic classes, emotion resets, body), inline styles React renders, SVG `fill`/`stroke` attributes, and gradients/shadows — so the extension rewrites those in place (keeping X's cascade intact) using the atomic data in `theme.json`: grays interpolate through the same anchors, colours snap to the nearest X brand hue and take that family's Omarchy hue. It re-reads `theme.json` every 2 seconds (unpacked extensions serve files straight from disk, so a theme switch shows up live) and makes no other network requests.
+- **`omarchy-x-theme`** reads the active theme's palette through Omarchy's own `omarchy-theme-color` (so third-party themes that only define `color0`–`color15` or short names like `bg`/`fg` work too) and writes `theme.json` into the extension folder: grays re-anchored onto Omarchy's background/foreground (text fitted to 4.5:1), colour ramps keeping X's lightness but taking Omarchy's hues, and brand/button colours fitted for contrast.
+- **The extension** runs on `x.com` and `twitter.com` only, with no permissions. It overrides the tokens on `:root`, pins `data-theme` to Omarchy's mode, and rewrites the literal colours in place (keeping X's cascade intact) using `theme.json`. It caches the last CSS so the first paint is already themed, re-reads `theme.json` every 2 seconds, and makes no network requests.
 - **`install.sh`** copies the extension and generator into place and adds an Omarchy `theme-set.d` hook that regenerates `theme.json` on every theme switch.
 
 ## Requirements
@@ -52,7 +47,5 @@ rm ~/.local/bin/omarchy-x-theme ~/.config/omarchy/hooks/theme-set.d/omarchy-x-th
 
 ## Caveats
 
-- Media (images, video, avatars, ad cards) stays stock — only UI colours change.
-- X hard-codes a few colours outside its variables (e.g. some promo/illustration colours); those stay stock.
+- Media (images, video, banners) stays stock; X's own accent setting is overridden by Omarchy's accent.
 - X can rename or restructure its tokens in any release; parts that stop following the theme mean the mapping needs an update.
-- X's own accent-colour setting (Settings → Display → Color) is overridden by Omarchy's accent.
